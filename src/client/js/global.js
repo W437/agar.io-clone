@@ -5,12 +5,17 @@ module.exports = {
     KEY_CHAT: 13,
     KEY_FIREFOOD: 119,
     KEY_SPLIT: 32,
+    KEY_MAGNET: 101, // 'e' key
     KEY_LEFT: 37,
     KEY_UP: 38,
     KEY_RIGHT: 39,
     KEY_DOWN: 40,
     borderDraw: false,
     mobile: false,
+    // Magnet mode state
+    magnetActive: false,
+    magnetCooldown: false,
+    magnetCooldownTime: 0,
     // Canvas
     screen: {
         width: window.innerWidth,
@@ -26,6 +31,6 @@ module.exports = {
     continuity: false,
     startPingTime: 0,
     toggleMassState: 0,
-    backgroundColor: '#f2fbff',
-    lineColor: '#000000',
+    backgroundColor: '#181818',
+    lineColor: '#ffffff',
 };

@@ -1,4 +1,128 @@
 const FULL_ANGLE = 2 * Math.PI;
+const { SoftBodyManager, FoodAnimationManager } = require('./softbody');
+
+// Global soft body manager for all cells
+const softBodyManager = new SoftBodyManager();
+
+// Food eating animation manager
+const foodAnimationManager = new FoodAnimationManager();
+
+// Profile image for player cells
+const profileImage = new Image();
+profileImage.src = 'img/profile2.png';
+let profileImageLoaded = false;
+profileImage.onload = () => { profileImageLoaded = true; };
+
+// Trail system for player cells
+const trailHistory = new Map(); // cellId -> array of {x, y, radius}
+const TRAIL_LENGTH = 20; // Number of trail segments
+const TRAIL_SPACING = 3; // Frames between trail points
+
+// Soft body manager for viruses (bush-like deformation)
+const virusSoftBodies = new Map();
+
+class VirusSoftBody {
+    constructor(pointCount = 20) {
+        this.pointCount = pointCount;
+        this.points = [];
+        this.baseRadius = 0;
+        this.centerX = 0;
+        this.centerY = 0;
+
+        // Bush-like physics - more springy and jiggly than player cells
+        this.springStiffness = 0.15;  // Softer spring for more wobble
+        this.damping = 0.9;           // Less damping = more bounce
+        this.collisionStrength = 0.5; // How much collision pushes points
+
+        for (let i = 0; i < pointCount; i++) {
+            this.points.push({
+                offsetX: 0,
+                offsetY: 0,
+                velocityX: 0,
+                velocityY: 0
+            });
+        }
+    }
+
+    update(x, y, radius, nearbyCells = []) {
+        this.centerX = x;
+        this.centerY = y;
+        this.baseRadius = radius;
+
+        for (let i = 0; i < this.pointCount; i++) {
+            const point = this.points[i];
+            const angle = (i / this.pointCount) * FULL_ANGLE;
+
+            // Ideal position on spiky circle
+            const spikeOffset = (i % 2 === 0) ? 0 : radius * 0.15; // Alternating spikes
+            const idealRadius = radius + spikeOffset;
+            const idealX = x + Math.cos(angle) * idealRadius;
+            const idealY = y + Math.sin(angle) * idealRadius;
+
+            const actualX = idealX + point.offsetX;
+            const actualY = idealY + point.offsetY;
+
+            // Spring force back to rest
+            let forceX = -point.offsetX * this.springStiffness;
+            let forceY = -point.offsetY * this.springStiffness;
+
+            // Collision with nearby cells - push points away
+            for (const cell of nearbyCells) {
+                const dx = actualX - cell.x;
+                const dy = actualY - cell.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < cell.radius && dist > 0) {
+                    // Point is inside a cell - push it outward
+                    const penetration = cell.radius - dist;
+                    forceX += (dx / dist) * penetration * this.collisionStrength;
+                    forceY += (dy / dist) * penetration * this.collisionStrength;
+                }
+            }
+
+            // Apply forces
+            point.velocityX += forceX;
+            point.velocityY += forceY;
+            point.velocityX *= this.damping;
+            point.velocityY *= this.damping;
+
+            point.offsetX += point.velocityX;
+            point.offsetY += point.velocityY;
+
+            // Clamp max deformation
+            const maxOffset = radius * 0.4;
+            const currentOffset = Math.sqrt(point.offsetX ** 2 + point.offsetY ** 2);
+            if (currentOffset > maxOffset) {
+                const scale = maxOffset / currentOffset;
+                point.offsetX *= scale;
+                point.offsetY *= scale;
+            }
+        }
+    }
+
+    getPoints() {
+        const result = [];
+        for (let i = 0; i < this.pointCount; i++) {
+            const point = this.points[i];
+            const angle = (i / this.pointCount) * FULL_ANGLE;
+            const spikeOffset = (i % 2 === 0) ? 0 : this.baseRadius * 0.15;
+            const idealRadius = this.baseRadius + spikeOffset;
+
+            result.push({
+                x: this.centerX + Math.cos(angle) * idealRadius + point.offsetX,
+                y: this.centerY + Math.sin(angle) * idealRadius + point.offsetY
+            });
+        }
+        return result;
+    }
+}
+
+const getVirusSoftBody = (virusId) => {
+    if (!virusSoftBodies.has(virusId)) {
+        virusSoftBodies.set(virusId, new VirusSoftBody());
+    }
+    return virusSoftBodies.get(virusId);
+};
 
 const drawRoundObject = (position, radius, graph) => {
     graph.beginPath();
@@ -8,28 +132,141 @@ const drawRoundObject = (position, radius, graph) => {
     graph.stroke();
 }
 
+/**
+ * Draw a soft body blob using smooth curves
+ * @param {Array} points - Array of {x, y} points from SoftBody
+ * @param {object} graph - Canvas 2D context
+ */
+const drawSoftBody = (points, graph) => {
+    if (points.length < 3) return;
+
+    graph.beginPath();
+
+    // Use quadratic curves for smooth blob shape
+    // Start from the midpoint between last and first point
+    const startX = (points[points.length - 1].x + points[0].x) / 2;
+    const startY = (points[points.length - 1].y + points[0].y) / 2;
+    graph.moveTo(startX, startY);
+
+    for (let i = 0; i < points.length; i++) {
+        const current = points[i];
+        const next = points[(i + 1) % points.length];
+
+        // Control point is the current point
+        // End point is midpoint between current and next
+        const endX = (current.x + next.x) / 2;
+        const endY = (current.y + next.y) / 2;
+
+        graph.quadraticCurveTo(current.x, current.y, endX, endY);
+    }
+
+    graph.closePath();
+    graph.fill();
+    graph.stroke();
+}
+
+// Time for food wobble animation
+let foodAnimTime = 0;
+
 const drawFood = (position, food, graph) => {
     graph.fillStyle = 'hsl(' + food.hue + ', 100%, 50%)';
     graph.strokeStyle = 'hsl(' + food.hue + ', 100%, 45%)';
     graph.lineWidth = 0;
-    drawRoundObject(position, food.radius, graph);
+
+    // Draw food as animated blob
+    const pointCount = 8;
+    const radius = food.radius;
+    // Use food position as seed for unique wobble per food
+    const seed = (food.x * 7 + food.y * 13) % 1000;
+    const time = foodAnimTime + seed;
+
+    graph.beginPath();
+    for (let i = 0; i < pointCount; i++) {
+        const angle = (i / pointCount) * FULL_ANGLE;
+        // Wobble offset based on time and point index
+        const wobble = Math.sin(time * 0.05 + i * 1.3) * radius * 0.15;
+        const r = radius + wobble;
+        const x = position.x + Math.cos(angle) * r;
+        const y = position.y + Math.sin(angle) * r;
+
+        if (i === 0) {
+            graph.moveTo(x, y);
+        } else {
+            // Smooth curve to next point
+            const prevAngle = ((i - 1) / pointCount) * FULL_ANGLE;
+            const prevWobble = Math.sin(time * 0.05 + (i - 1) * 1.3) * radius * 0.15;
+            const prevR = radius + prevWobble;
+            const prevX = position.x + Math.cos(prevAngle) * prevR;
+            const prevY = position.y + Math.sin(prevAngle) * prevR;
+            const cpX = (prevX + x) / 2;
+            const cpY = (prevY + y) / 2;
+            graph.quadraticCurveTo(prevX, prevY, cpX, cpY);
+        }
+    }
+    graph.closePath();
+    graph.fill();
+
+    // Debug: draw food collision radius
+    if (DEBUG_SHOW_COLLISION) {
+        graph.beginPath();
+        graph.arc(position.x, position.y, food.radius, 0, FULL_ANGLE);
+        graph.closePath();
+        graph.strokeStyle = 'rgba(255, 255, 0, 0.5)';
+        graph.lineWidth = 1;
+        graph.stroke();
+    }
 };
 
-const drawVirus = (position, virus, graph) => {
+// Call this each frame to update food animation
+const updateFoodTime = () => {
+    foodAnimTime++;
+};
+
+// Debug: show collision areas
+const DEBUG_SHOW_COLLISION = true;
+
+const drawVirus = (position, virus, graph, nearbyCells = []) => {
     graph.strokeStyle = virus.stroke;
     graph.fillStyle = virus.fill;
     graph.lineWidth = virus.strokeWidth;
-    let theta = 0;
-    let sides = 20;
 
+    // Get or create soft body for this virus
+    const virusId = `${virus.x}_${virus.y}`;
+    const softBody = getVirusSoftBody(virusId);
+
+    // Update soft body physics with nearby cells
+    softBody.update(position.x, position.y, virus.radius, nearbyCells);
+
+    // Get deformed points
+    const points = softBody.getPoints();
+
+    // Draw using smooth curves like the player blob
     graph.beginPath();
-    for (let theta = 0; theta < FULL_ANGLE; theta += FULL_ANGLE / sides) {
-        let point = circlePoint(position, virus.radius, theta);
-        graph.lineTo(point.x, point.y);
+    const startX = (points[points.length - 1].x + points[0].x) / 2;
+    const startY = (points[points.length - 1].y + points[0].y) / 2;
+    graph.moveTo(startX, startY);
+
+    for (let i = 0; i < points.length; i++) {
+        const current = points[i];
+        const next = points[(i + 1) % points.length];
+        const endX = (current.x + next.x) / 2;
+        const endY = (current.y + next.y) / 2;
+        graph.quadraticCurveTo(current.x, current.y, endX, endY);
     }
+
     graph.closePath();
     graph.stroke();
     graph.fill();
+
+    // Debug: draw collision radius
+    if (DEBUG_SHOW_COLLISION) {
+        graph.beginPath();
+        graph.arc(position.x, position.y, virus.radius, 0, FULL_ANGLE);
+        graph.closePath();
+        graph.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+        graph.lineWidth = 2;
+        graph.stroke();
+    }
 };
 
 const drawFireFood = (position, mass, playerConfig, graph) => {
@@ -74,18 +311,150 @@ const drawCellWithLines = (cell, borders, graph) => {
     graph.stroke();
 }
 
-const drawCells = (cells, playerConfig, toggleMassState, borders, graph) => {
+// Frame counter for trail spacing
+let trailFrame = 0;
+
+const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyObjects = [], currentPlayerName = '') => {
+    // Track active cell IDs for cleanup
+    const activeCellIds = new Set();
+    trailFrame++;
+
     for (let cell of cells) {
+        // Create a unique ID for this cell (name + index for split cells, no radius to persist across eating)
+        const cellId = `${cell.name}_${cell.cellIndex || 0}`;
+        activeCellIds.add(cellId);
+
+        // Get or create soft body for this cell
+        const softBody = softBodyManager.getBody(cellId);
+
+        // Only check collision with viruses (nearbyObjects), skip cell-to-cell collision for performance
+        // Update soft body physics
+        softBody.update(cell.x, cell.y, cell.radius, borders, nearbyObjects);
+
+        // Update trail history for current player's cells
+        const isCurrentPlayer = cell.name === currentPlayerName;
+        if (isCurrentPlayer && cell.worldX !== undefined) {
+            if (!trailHistory.has(cellId)) {
+                trailHistory.set(cellId, []);
+            }
+            const trail = trailHistory.get(cellId);
+
+            // Add new trail point in world coordinates
+            if (trailFrame % TRAIL_SPACING === 0) {
+                trail.unshift({
+                    worldX: cell.worldX,
+                    worldY: cell.worldY,
+                    radius: cell.radius
+                });
+                if (trail.length > TRAIL_LENGTH) {
+                    trail.pop();
+                }
+            }
+
+            // Draw trail (convert world coords to screen coords)
+            if (trail.length > 1) {
+                const hueMatch = cell.color.match(/hsl\((\d+)/);
+                const hue = hueMatch ? parseInt(hueMatch[1]) : 180;
+
+                // Calculate screen offset (difference between world and screen position)
+                const offsetX = cell.x - cell.worldX;
+                const offsetY = cell.y - cell.worldY;
+
+                for (let i = trail.length - 1; i >= 0; i--) {
+                    const t = trail[i];
+                    const progress = 1 - (i / trail.length);
+                    const alpha = progress * 0.5;
+                    const scale = 0.15 + progress * 0.6;
+
+                    // Convert world position to screen position
+                    const screenX = t.worldX + offsetX;
+                    const screenY = t.worldY + offsetY;
+                    const trailRadius = t.radius * scale;
+
+                    // Glowing circle
+                    const gradient = graph.createRadialGradient(
+                        screenX, screenY, 0,
+                        screenX, screenY, trailRadius * 2
+                    );
+                    gradient.addColorStop(0, `hsla(${hue}, 100%, 70%, ${alpha})`);
+                    gradient.addColorStop(0.5, `hsla(${hue}, 100%, 55%, ${alpha * 0.5})`);
+                    gradient.addColorStop(1, `hsla(${hue}, 100%, 45%, 0)`);
+
+                    graph.fillStyle = gradient;
+                    graph.beginPath();
+                    graph.arc(screenX, screenY, trailRadius * 2, 0, FULL_ANGLE);
+                    graph.fill();
+                }
+            }
+        }
+
         // Draw the cell itself
         graph.fillStyle = cell.color;
         graph.strokeStyle = cell.borderColor;
         graph.lineWidth = 6;
-        if (cellTouchingBorders(cell, borders)) {
-            // Asssemble the cell from lines
-            drawCellWithLines(cell, borders, graph);
-        } else {
-            // Border corrections are not needed, the cell can be drawn as a circle
-            drawRoundObject(cell, cell.radius, graph);
+
+        // Get deformed points and draw
+        const points = softBody.getPoints();
+        drawSoftBody(points, graph);
+
+        // Debug: draw player collision radius
+        if (DEBUG_SHOW_COLLISION) {
+            graph.beginPath();
+            graph.arc(cell.x, cell.y, cell.radius, 0, FULL_ANGLE);
+            graph.closePath();
+            graph.strokeStyle = 'rgba(0, 255, 255, 0.6)';
+            graph.lineWidth = 2;
+            graph.stroke();
+        }
+
+        // Draw profile image for current player's cells (deformed with soft body)
+        if (isCurrentPlayer && profileImageLoaded && points.length >= 3) {
+            const imgW = profileImage.width;
+            const imgH = profileImage.height;
+            const imgCenterX = imgW / 2;
+            const imgCenterY = imgH / 2;
+            const imgRadius = Math.min(imgW, imgH) / 2;
+
+            // Draw each triangular slice with its own transform based on deformation
+            for (let i = 0; i < points.length; i++) {
+                const p1 = points[i];
+                const p2 = points[(i + 1) % points.length];
+
+                const angle1 = (i / points.length) * FULL_ANGLE;
+                const angle2 = ((i + 1) / points.length) * FULL_ANGLE;
+                const midAngle = (angle1 + angle2) / 2;
+
+                // Calculate how much this segment is stretched/compressed
+                const idealDist1 = cell.radius;
+                const idealDist2 = cell.radius;
+                const actualDist1 = Math.sqrt((p1.x - cell.x) ** 2 + (p1.y - cell.y) ** 2);
+                const actualDist2 = Math.sqrt((p2.x - cell.x) ** 2 + (p2.y - cell.y) ** 2);
+                const avgStretch = ((actualDist1 / idealDist1) + (actualDist2 / idealDist2)) / 2;
+
+                graph.save();
+
+                // Clip to this triangular segment of the destination
+                graph.beginPath();
+                graph.moveTo(cell.x, cell.y);
+                graph.lineTo(p1.x, p1.y);
+                graph.lineTo(p2.x, p2.y);
+                graph.closePath();
+                graph.clip();
+
+                // Transform: move to cell center, rotate to segment angle, scale by stretch
+                graph.translate(cell.x, cell.y);
+                graph.rotate(midAngle);
+
+                // Scale: base scale + radial stretch for this segment
+                const baseScale = cell.radius / imgRadius;
+                graph.scale(baseScale * avgStretch, baseScale);
+
+                // Rotate back and draw image
+                graph.rotate(-midAngle);
+                graph.drawImage(profileImage, -imgCenterX, -imgCenterY);
+
+                graph.restore();
+            }
         }
 
         // Draw the name of the player
@@ -107,6 +476,14 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph) => {
             if (cell.name.length === 0) fontSize = 0;
             graph.strokeText(Math.round(cell.mass), cell.x, cell.y + fontSize);
             graph.fillText(Math.round(cell.mass), cell.x, cell.y + fontSize);
+        }
+    }
+
+    // Cleanup soft bodies and trails for cells that no longer exist
+    softBodyManager.cleanup(activeCellIds);
+    for (const cellId of trailHistory.keys()) {
+        if (!activeCellIds.has(cellId)) {
+            trailHistory.delete(cellId);
         }
     }
 };
@@ -152,6 +529,24 @@ const drawErrorMessage = (message, graph, screen) => {
     graph.fillText(message, screen.width / 2, screen.height / 2);
 }
 
+/**
+ * Update food animations - detect eaten food and create animations
+ * @param {Array} foods - Current food list from server
+ * @param {Array} cells - Player cells (screen coordinates)
+ * @param {function} getPosition - Function to convert world to screen coords
+ */
+const updateFoodAnimations = (foods, cells, getPosition) => {
+    foodAnimationManager.update(foods, cells, getPosition, softBodyManager);
+};
+
+/**
+ * Draw food eating animations
+ * @param {object} graph - Canvas 2D context
+ */
+const drawFoodAnimations = (graph) => {
+    foodAnimationManager.draw(graph);
+};
+
 module.exports = {
     drawFood,
     drawVirus,
@@ -159,5 +554,8 @@ module.exports = {
     drawCells,
     drawErrorMessage,
     drawGrid,
-    drawBorder
+    drawBorder,
+    updateFoodAnimations,
+    drawFoodAnimations,
+    updateFoodTime
 };

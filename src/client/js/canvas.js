@@ -22,7 +22,26 @@ class Canvas {
         this.cv.addEventListener('keydown', this.directionDown, false);
         this.cv.addEventListener('touchstart', this.touchInput, false);
         this.cv.addEventListener('touchmove', this.touchInput, false);
+
+        // Right-click boost
+        this.cv.addEventListener('contextmenu', function(e) {
+            e.preventDefault(); // Prevent context menu
+        }, false);
+        this.cv.addEventListener('mousedown', function(e) {
+            if (e.button === 2) { // Right click
+                self.boosting = true;
+                if (self.socket) self.socket.emit('boost', true);
+            }
+        }, false);
+        this.cv.addEventListener('mouseup', function(e) {
+            if (e.button === 2) { // Right click released
+                self.boosting = false;
+                if (self.socket) self.socket.emit('boost', false);
+            }
+        }, false);
+
         this.cv.parent = self;
+        this.boosting = false;
         global.canvas = this;
     }
 
@@ -144,6 +163,10 @@ class Canvas {
             document.getElementById('split_cell').play();
             this.parent.socket.emit('2');
             this.parent.reenviar = false;
+        }
+        else if (key === global.KEY_MAGNET && !global.magnetCooldown) {
+            // Activate magnet mode
+            this.parent.socket.emit('magnet');
         }
         else if (key === global.KEY_CHAT) {
             document.getElementById('chatInput').focus();

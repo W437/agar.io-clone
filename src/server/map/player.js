@@ -37,7 +37,7 @@ class Cell {
         return new sat.Circle(new sat.Vector(this.x, this.y), this.radius);
     }
 
-    move(playerX, playerY, playerTarget, slowBase, initMassLog) {
+    move(playerX, playerY, playerTarget, slowBase, initMassLog, speedMultiplier = 1.0) {
         var target = {
             x: playerX - this.x + playerTarget.x,
             y: playerY - this.y + playerTarget.y
@@ -49,8 +49,8 @@ class Cell {
             slowDown = util.mathLog(this.mass, slowBase) - initMassLog + 1;
         }
 
-        var deltaY = this.speed * Math.sin(deg) / slowDown;
-        var deltaX = this.speed * Math.cos(deg) / slowDown;
+        var deltaY = this.speed * Math.sin(deg) / slowDown * speedMultiplier;
+        var deltaX = this.speed * Math.cos(deg) / slowDown * speedMultiplier;
 
         if (this.speed > MIN_SPEED) {
             this.speed -= SPEED_DECREMENT;
@@ -104,6 +104,7 @@ exports.Player = class {
             x: 0,
             y: 0
         };
+        this.boosting = false;
     }
 
     clientProvidedData(playerData) {
@@ -233,7 +234,7 @@ exports.Player = class {
         });
     }
 
-    move(slowBase, gameWidth, gameHeight, initMassLog) {
+    move(slowBase, gameWidth, gameHeight, initMassLog, defaultPlayerMass) {
         if (this.cells.length > 1) {
             if (this.timeToMerge < Date.now()) {
                 this.mergeCollidingCells();
@@ -242,10 +243,27 @@ exports.Player = class {
             }
         }
 
+        // Boost: consume mass and apply speed multiplier
+        const boostSpeedMultiplier = 2.0;  // 2x speed when boosting
+        const boostMassCost = 0.5;         // Mass consumed per tick while boosting
+        let speedMultiplier = 1.0;
+
+        if (this.boosting && this.massTotal > (defaultPlayerMass || 10) * 1.5) {
+            speedMultiplier = boostSpeedMultiplier;
+            // Consume mass from each cell
+            for (let i = 0; i < this.cells.length; i++) {
+                const cell = this.cells[i];
+                if (cell.mass > (defaultPlayerMass || 10)) {
+                    cell.addMass(-boostMassCost / this.cells.length);
+                }
+            }
+            this.massTotal = this.cells.reduce((sum, cell) => sum + cell.mass, 0);
+        }
+
         let xSum = 0, ySum = 0;
         for (let i = 0; i < this.cells.length; i++) {
             let cell = this.cells[i];
-            cell.move(this.x, this.y, this.target, slowBase, initMassLog);
+            cell.move(this.x, this.y, this.target, slowBase, initMassLog, speedMultiplier);
             gameLogic.adjustForBoundaries(cell, cell.radius/3, 0, gameWidth, gameHeight);
 
             xSum += cell.x;
@@ -334,7 +352,8 @@ exports.PlayerManager = class {
         for (var i = 0; i < Math.min(10, this.data.length); i++) {
             topPlayers.push({
                 id: this.data[i].id,
-                name: this.data[i].name
+                name: this.data[i].name,
+                mass: Math.round(this.data[i].massTotal)
             });
         }
         return topPlayers;

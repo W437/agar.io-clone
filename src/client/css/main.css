@@ -1,11 +1,28 @@
+/* Modern Gaming Style */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
 * {
-    font-family: sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 14px;
+    box-sizing: border-box;
+}
+
+:root {
+    --bg-dark: #0d0d0f;
+    --bg-card: #18181b;
+    --bg-input: #27272a;
+    --accent: #22c55e;
+    --accent-glow: rgba(34, 197, 94, 0.25);
+    --text-primary: #fafafa;
+    --text-secondary: #71717a;
+    --border: #27272a;
 }
 
 html, body {
-    background-color: #222;
+    background: var(--bg-dark);
     overflow: hidden;
+    margin: 0;
+    padding: 0;
 }
 
 html, body, canvas {
@@ -13,273 +30,427 @@ html, body, canvas {
     height: 100%;
     margin: 0;
     padding: 0;
-    background: rgba(0, 0, 0, 0.4);
-
+    background: var(--bg-dark);
 }
 
 div {
-    -webkit-user-select: none; /* webkit (safari, chrome) browsers */
-    -moz-user-select: none; /* mozilla browsers */
-    -khtml-user-select: none; /* webkit (konqueror) browsers */
-    -ms-user-select: none; /* IE10+ */
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    user-select: none;
 }
 
-#split {
+/* Mobile Controls */
+#split, #feed {
     position: absolute;
     bottom: 10px;
-    left: 10px;
     width: 100px;
     height: 100px;
     padding: 5px;
     border: none;
+    opacity: 0.7;
 }
+#split { left: 10px; }
+#feed { right: 10px; }
 
-#feed {
-    position: absolute;
-    bottom: 10px;
-    right: 10px;
-    width: 100px;
-    height: 100px;
-    padding: 5px;
-    border: none;
-}
-
+/* Leaderboard */
 #status {
     position: absolute;
-    padding: 10px;
-    background: rgba(0, 0, 0, 0.4);
-    color: #FFF;
-    font-size: 16.1px;
-    top: 10px;
-    right: 10px;
-    font-weight: bold;
-    text-align: center;
+    padding: 16px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    font-size: 14px;
+    top: 16px;
+    right: 16px;
+    font-weight: 500;
+    text-align: left;
+    border-radius: 12px;
+    min-width: 200px;
 }
 
 #status .title {
-    font-size: 25px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-secondary);
+    display: block;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
 }
 
 #status .me {
-    color: #FF8888;
-    font-size: 16.1px;
+    color: var(--accent);
+    font-weight: 600;
 }
 
+/* Chatbox */
 .chatbox {
     position: absolute;
-    width: 300px;
-    height: 320px;
-    background: rgba(22, 22, 22, 0.7);
-    bottom: 5px;
-    left: 5px;
-    border-radius: 5px;
+    width: 320px;
+    height: 340px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    bottom: 16px;
+    left: 16px;
+    border-radius: 12px;
     pointer-events: none;
+    display: flex;
+    flex-direction: column;
 }
 
 .chatbox .chat-list {
-    padding: 5px;
+    padding: 12px;
     margin: 0;
     list-style: none;
-    box-sizing: border-box;
-    height: 285px;
+    flex: 1;
     overflow: hidden;
+    color: var(--text-secondary);
 }
 
 .chatbox .chat-list li {
-    padding: 2px;
-    margin: 3px;
+    padding: 4px 0;
+    font-size: 13px;
 }
 
-.chatbox .chat-list li.me b {
-    color: #ea6153;
-}
-
-.chatbox .chat-list li.friend b {
-    color: #2ecc71;
-}
-
+.chatbox .chat-list li.me b { color: var(--accent); }
+.chatbox .chat-list li.friend b { color: #3b82f6; }
 .chatbox .chat-list li.system {
-    color: #9b59b6;
+    color: var(--text-secondary);
     font-style: italic;
-}
-
-.chatbox .chat-list li.system:before {
-    content: "» ";
+    font-size: 12px;
 }
 
 .chatbox .chat-input {
     pointer-events: all;
-    box-sizing: border-box;
     width: 100%;
-    padding: 8px;
-    background: transparent;
+    padding: 14px 16px;
+    background: var(--bg-input);
     border: none;
-    border-top: 1px solid #DDD;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 12px 12px;
     outline: none;
+    color: var(--text-primary);
+    font-size: 13px;
 }
 
-#startMenu {
-    position: relative;
-    margin: auto;
-    margin-top: 100px;
-    width: 350px;
-    padding: 20px;
-    border-radius: 5px;
-    -moz-border-radius: 5px;
-    -webkit-border-radius: 5px;
-    background-color: white;
-    box-sizing: border-box;
+.chatbox .chat-input::placeholder {
+    color: var(--text-secondary);
 }
 
-#startMenu p {
-    padding: 0;
-    text-align: center;
-    font-size: x-large;
-    font-weight: bold;
+.chatbox .chat-input:focus {
+    background: #323238;
 }
 
-#playerNameInput {
+/* Start Menu Wrapper */
+#startMenuWrapper {
+    z-index: 2;
+    position: fixed;
+    top: 0;
+    left: 0;
     width: 100%;
-    text-align: center;
-    padding: 10px;
-    border: solid 1px #dcdcdc;
-    transition: box-shadow 0.3s, border 0.3s;
-    box-sizing: border-box;
-    border-radius: 5px;
-    -moz-border-radius: 5px;
-    -webkit-border-radius: 5px;
-    margin-bottom: 10px;
-    outline: none;
-}
-
-#playerNameInput:focus, #playerNameInput.focus {
-    border: solid 1px #CCCCCC;
-    box-shadow: 0 0 3px 1px #DDDDDD;
-}
-
-#startButton, #spectateButton {
-    position: relative;
-    margin: auto;
-    margin-top: 10px;
-    width: 100%;
-    height: 40px;
-    box-sizing: border-box;
-    font-size: large;
-    color: white;
-    text-align: center;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-    background: #2ecc71;
-    border: 0;
-    border-bottom: 2px solid #28be68;
-    cursor: pointer;
-    -webkit-box-shadow: inset 0 -2px #28be68;
-    box-shadow: inset 0 -2px #28be68;
-    border-radius: 5px;
-    -moz-border-radius: 5px;
-    -webkit-border-radius: 5px;
-    margin-bottom: 10px;
-}
-
-#spectateButton:active, #spectateButton:hover,
-#startButton:active, #startButton:hover {
-    top: 1px;
-    background: #55D88B;
-    outline: none;
-    -webkit-box-shadow: none;
-    box-shadow: none;
-}
-
-#settingsButton {
-    position: relative;
-    margin: auto;
-    margin-top: 10px;
-    width: 100%;
-    height: 40px;
-    box-sizing: border-box;
-    font-size: large;
-    color: white;
-    text-align: center;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-    background: #2ecc71;
-    border: 0;
-    border-bottom: 2px solid #28be68;
-    cursor: pointer;
-    -webkit-box-shadow: inset 0 -2px #28be68;
-    box-shadow: inset 0 -2px #28be68;
-    border-radius: 5px;
-    -moz-border-radius: 5px;
-    -webkit-border-radius: 5px;
-    margin-bottom: 10px;
-}
-
-#settingsButton:active, #settingsButton:hover {
-    top: 1px;
-    background: #55D88B;
-    outline: none;
-    -webkit-box-shadow: none;
-    box-shadow: none;
-}
-
-#settings, #startMenuWrapper {
-    -webkit-transition: max-height 1s;
-    -moz-transition: max-height 1s;
-    -ms-transition: max-height 1s;
-    -o-transition: max-height 1s;
-    transition: max-height 1s;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-dark);
+    transition: max-height 0.5s ease-out, opacity 0.3s;
     overflow: hidden;
 }
 
+/* Animated gradient blobs */
+#startMenuWrapper::before {
+    content: '';
+    position: absolute;
+    width: 500px;
+    height: 500px;
+    background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
+    opacity: 0.15;
+    top: -150px;
+    left: -150px;
+    filter: blur(60px);
+    animation: blob1 15s ease-in-out infinite;
+}
+
+#startMenuWrapper::after {
+    content: '';
+    position: absolute;
+    width: 400px;
+    height: 400px;
+    background: radial-gradient(circle, #3b82f6 0%, transparent 70%);
+    opacity: 0.12;
+    bottom: -100px;
+    right: -100px;
+    filter: blur(60px);
+    animation: blob2 18s ease-in-out infinite;
+}
+
+@keyframes blob1 {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    25% { transform: translate(50px, 30px) scale(1.1); }
+    50% { transform: translate(20px, -20px) scale(0.95); }
+    75% { transform: translate(-30px, 40px) scale(1.05); }
+}
+
+@keyframes blob2 {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    25% { transform: translate(-40px, -30px) scale(1.08); }
+    50% { transform: translate(30px, 20px) scale(0.92); }
+    75% { transform: translate(20px, -40px) scale(1.02); }
+}
+
+/* Start Menu Card */
+#startMenu {
+    position: relative;
+    z-index: 1;
+    width: 380px;
+    max-width: 90vw;
+    padding: 40px;
+    background: rgba(24, 24, 27, 0.8);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 16px;
+    box-shadow: 0 0 80px var(--accent-glow), 0 25px 50px rgba(0,0,0,0.4);
+}
+
+#startMenu p {
+    margin: 0 0 8px 0;
+    text-align: center;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: -0.5px;
+}
+
+/* Tagline */
+#startMenu .tagline {
+    display: block;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 14px;
+    margin-bottom: 32px;
+}
+
+/* Name input */
+#playerNameInput {
+    width: 100%;
+    text-align: center;
+    padding: 14px 16px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 16px;
+    outline: none;
+    color: var(--text-primary);
+    font-size: 15px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+#playerNameInput::placeholder {
+    color: var(--text-secondary);
+}
+
+#playerNameInput:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+/* Play button */
+#startButton {
+    width: 100%;
+    height: 48px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #000;
+    background: var(--accent);
+    border: none;
+    cursor: pointer;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    transition: all 0.2s;
+    box-shadow: 0 0 20px var(--accent-glow);
+}
+
+#startButton:hover {
+    background: #2dd573;
+    box-shadow: 0 0 30px var(--accent-glow);
+    transform: translateY(-1px);
+}
+
+#startButton:active {
+    transform: translateY(1px);
+}
+
+/* Secondary buttons */
+#spectateButton {
+    width: 100%;
+    height: 44px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    border-radius: 10px;
+    margin-bottom: 8px;
+    transition: all 0.2s;
+}
+
+#spectateButton:hover {
+    background: #323238;
+    border-color: #3f3f46;
+}
+
+#settingsButton {
+    width: 100%;
+    height: 40px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    border-radius: 8px;
+    transition: color 0.2s;
+}
+
+#settingsButton:hover {
+    color: var(--text-primary);
+}
+
+.secondary-buttons {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Settings Panel */
 #settings {
     max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.4s ease;
 }
 
-#startMenu h3 {
-    padding-bottom: 0;
-    margin-bottom: 0;
+#settings h3 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-secondary);
+    margin: 20px 0 12px 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
 }
 
-#startMenu ul {
-    margin: 10px;
-    padding: 10px;
-    margin-top: 0;
+#settings ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
+#settings label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    margin: 4px 0;
+    background: var(--bg-input);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+#settings label:hover {
+    background: #323238;
+}
+
+#settings input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+/* Instructions */
+#instructions {
+    display: none;
+}
+
+/* Error Message */
 #startMenu .input-error {
-    color: red;
+    color: #ef4444;
     opacity: 0;
-    font-size : 12px;
+    font-size: 12px;
+    display: block;
+    text-align: center;
+    margin-top: -10px;
+    margin-bottom: 12px;
 }
 
-#startMenuWrapper {
-    z-index: 2;
-}
-
+/* Game Area */
 #gameAreaWrapper {
     position: absolute !important;
     top: 0;
     left: 0;
     opacity: 0;
+    transition: opacity 0.3s ease;
 }
 
-@media only screen  and (min-width : 1224px) {
-#mobile {
-display: none;
-	}
+/* Debug Controls */
+#debugControls {
+    background: var(--bg-card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 10px !important;
+    padding: 12px 16px !important;
 }
 
-@media only screen  and (max-width : 1224px) {
-#chatbox {
-display: none;
-        }
+#debugControls button {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: 8px 14px !important;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.2s;
 }
 
-input [type="image"]:focus{
- border:none;
- outline: 1px solid transparent;
- border-style: none;
+#debugControls button:hover {
+    background: #323238;
 }
 
-*:focus {
- outline: 1px solid transparent;
- border-style: none;
+#debugControls #massDisplay {
+    color: var(--text-primary) !important;
+    font-weight: 600;
 }
+
+/* Media Queries */
+@media only screen and (min-width: 1224px) {
+    #mobile { display: none; }
+}
+
+@media only screen and (max-width: 1224px) {
+    #chatbox { display: none; }
+}
+
+@media only screen and (max-width: 480px) {
+    #startMenu {
+        padding: 28px;
+    }
+    #startMenu p {
+        font-size: 24px;
+    }
+}
+
+/* Focus States */
+*:focus { outline: none; }
+input[type="image"]:focus { border: none; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #3f3f46; }

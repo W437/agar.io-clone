@@ -23,6 +23,8 @@ const INIT_MASS_LOG = util.mathLog(config.defaultPlayerMass, config.slowBase);
 
 let leaderboard = [];
 let leaderboardChanged = false;
+let lastLeaderboardSend = 0;
+const LEADERBOARD_THROTTLE_MS = 500; // Send leaderboard updates at most every 500ms
 
 const Vector = SAT.Vector;
 
@@ -196,6 +198,23 @@ const addPlayer = (socket) => {
     socket.on('2', () => {
         currentPlayer.userSplit(config.limitSplit, config.defaultPlayerMass);
     });
+
+    // Debug: add/remove mass
+    socket.on('debugAddMass', (amount) => {
+        for (let i = 0; i < currentPlayer.cells.length; i++) {
+            currentPlayer.cells[i].addMass(amount);
+            if (currentPlayer.cells[i].mass < config.defaultPlayerMass) {
+                currentPlayer.cells[i].setMass(config.defaultPlayerMass);
+            }
+        }
+        // Recalculate total mass
+        currentPlayer.massTotal = currentPlayer.cells.reduce((sum, cell) => sum + cell.mass, 0);
+    });
+
+    // Speed boost - consumes mass while active
+    socket.on('boost', (active) => {
+        currentPlayer.boosting = active;
+    });
 }
 
 const addSpectator = (socket) => {
@@ -217,7 +236,7 @@ const tickPlayer = (currentPlayer) => {
         sockets[currentPlayer.id].disconnect();
     }
 
-    currentPlayer.move(config.slowBase, config.gameWidth, config.gameHeight, INIT_MASS_LOG);
+    currentPlayer.move(config.slowBase, config.gameWidth, config.gameHeight, INIT_MASS_LOG, config.defaultPlayerMass);
 
     const isEntityInsideCircle = (point, circle) => {
         return SAT.pointInCircle(new Vector(point.x, point.y), circle);
@@ -291,7 +310,7 @@ const calculateLeaderboard = () => {
         leaderboardChanged = true;
     } else {
         for (let i = 0; i < leaderboard.length; i++) {
-            if (leaderboard[i].id !== topPlayers[i].id) {
+            if (leaderboard[i].id !== topPlayers[i].id || leaderboard[i].mass !== topPlayers[i].mass) {
                 leaderboard = topPlayers;
                 leaderboardChanged = true;
                 break;
@@ -311,14 +330,22 @@ const gameloop = () => {
 
 const sendUpdates = () => {
     spectators.forEach(updateSpectator);
+
+    // Throttle leaderboard updates for performance
+    const now = Date.now();
+    const shouldSendLeaderboard = leaderboardChanged && (now - lastLeaderboardSend >= LEADERBOARD_THROTTLE_MS);
+
     map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses) {
         sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses);
-        if (leaderboardChanged) {
+        if (shouldSendLeaderboard) {
             sendLeaderboard(sockets[playerData.id]);
         }
     });
 
-    leaderboardChanged = false;
+    if (shouldSendLeaderboard) {
+        lastLeaderboardSend = now;
+        leaderboardChanged = false;
+    }
 };
 
 const sendLeaderboard = (socket) => {

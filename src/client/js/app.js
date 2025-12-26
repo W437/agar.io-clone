@@ -148,6 +148,15 @@ $("#split").click(function () {
     window.canvas.reenviar = false;
 });
 
+// Debug buttons for adding/removing mass
+$("#addMass").click(function () {
+    socket.emit('debugAddMass', 5);
+});
+
+$("#removeMass").click(function () {
+    socket.emit('debugAddMass', -5);
+});
+
 function handleDisconnect() {
     socket.close();
     if (!global.kicked) { // We have a more specific error message 
@@ -211,16 +220,13 @@ function setupSocket(socket) {
         var status = '<span class="title">Leaderboard</span>';
         for (var i = 0; i < leaderboard.length; i++) {
             status += '<br />';
+            var name = leaderboard[i].name.length !== 0 ? leaderboard[i].name : 'An unnamed cell';
+            var mass = leaderboard[i].mass ? leaderboard[i].mass.toLocaleString() : '0';
+            var entry = (i + 1) + '. ' + name + ' - ' + mass;
             if (leaderboard[i].id == player.id) {
-                if (leaderboard[i].name.length !== 0)
-                    status += '<span class="me">' + (i + 1) + '. ' + leaderboard[i].name + "</span>";
-                else
-                    status += '<span class="me">' + (i + 1) + ". An unnamed cell</span>";
+                status += '<span class="me">' + entry + '</span>';
             } else {
-                if (leaderboard[i].name.length !== 0)
-                    status += (i + 1) + '. ' + leaderboard[i].name;
-                else
-                    status += (i + 1) + '. An unnamed cell';
+                status += entry;
             }
         }
         //status += '<br />Players: ' + data.players;
@@ -244,6 +250,9 @@ function setupSocket(socket) {
             player.hue = playerData.hue;
             player.massTotal = playerData.massTotal;
             player.cells = playerData.cells;
+            // Update debug mass display
+            var massDisplay = document.getElementById('massDisplay');
+            if (massDisplay) massDisplay.textContent = 'Mass: ' + Math.round(playerData.massTotal);
         }
         users = userData;
         foods = foodsList;
@@ -312,6 +321,9 @@ function gameLoop() {
         graph.fillStyle = global.backgroundColor;
         graph.fillRect(0, 0, global.screen.width, global.screen.height);
 
+        // Update food blob animation time
+        render.updateFoodTime();
+
         render.drawGrid(global, player, global.screen, graph);
         foods.forEach(food => {
             let position = getPosition(food, player, global.screen);
@@ -321,11 +333,32 @@ function gameLoop() {
             let position = getPosition(fireFood, player, global.screen);
             render.drawFireFood(position, fireFood, playerConfig, graph);
         });
-        viruses.forEach(virus => {
-            let position = getPosition(virus, player, global.screen);
-            render.drawVirus(position, virus, graph);
+        // Build cells list first (needed for virus collision)
+        var cellsToDraw = [];
+        for (var i = 0; i < users.length; i++) {
+            let color = 'hsl(' + users[i].hue + ', 100%, 50%)';
+            let borderColor = 'hsl(' + users[i].hue + ', 100%, 45%)';
+            for (var j = 0; j < users[i].cells.length; j++) {
+                cellsToDraw.push({
+                    color: color,
+                    borderColor: borderColor,
+                    mass: users[i].cells[j].mass,
+                    name: users[i].name,
+                    cellIndex: j,  // Index for split cells
+                    radius: users[i].cells[j].radius,
+                    x: users[i].cells[j].x - player.x + global.screen.width / 2,
+                    y: users[i].cells[j].y - player.y + global.screen.height / 2,
+                    worldX: users[i].cells[j].x,  // World coordinates for trail
+                    worldY: users[i].cells[j].y
+                });
+            }
+        }
+        cellsToDraw.sort(function (obj1, obj2) {
+            return obj1.mass - obj2.mass;
         });
 
+        // Draw food eating animations (shrinking food moving to cell)
+        render.drawFoodAnimations(graph);
 
         let borders = { // Position of the borders on the screen
             left: global.screen.width / 2 - player.x,
@@ -337,26 +370,34 @@ function gameLoop() {
             render.drawBorder(borders, graph);
         }
 
-        var cellsToDraw = [];
-        for (var i = 0; i < users.length; i++) {
-            let color = 'hsl(' + users[i].hue + ', 100%, 50%)';
-            let borderColor = 'hsl(' + users[i].hue + ', 100%, 45%)';
-            for (var j = 0; j < users[i].cells.length; j++) {
-                cellsToDraw.push({
-                    color: color,
-                    borderColor: borderColor,
-                    mass: users[i].cells[j].mass,
-                    name: users[i].name,
-                    radius: users[i].cells[j].radius,
-                    x: users[i].cells[j].x - player.x + global.screen.width / 2,
-                    y: users[i].cells[j].y - player.y + global.screen.height / 2
-                });
-            }
-        }
-        cellsToDraw.sort(function (obj1, obj2) {
-            return obj1.mass - obj2.mass;
+        // Update food eating animations (detect eaten food, trigger gulp effects)
+        const foodGetPosition = (food) => getPosition(food, player, global.screen);
+        render.updateFoodAnimations(foods, cellsToDraw, foodGetPosition);
+
+        // Collect nearby objects for soft body collision (viruses + food with screen positions)
+        var nearbyObjects = viruses.map(virus => ({
+            x: virus.x - player.x + global.screen.width / 2,
+            y: virus.y - player.y + global.screen.height / 2,
+            radius: virus.radius
+        }));
+
+        // Add food to collision objects
+        foods.forEach(food => {
+            nearbyObjects.push({
+                x: food.x - player.x + global.screen.width / 2,
+                y: food.y - player.y + global.screen.height / 2,
+                radius: food.radius
+            });
         });
-        render.drawCells(cellsToDraw, playerConfig, global.toggleMassState, borders, graph);
+
+        // Draw player cells first (underneath)
+        render.drawCells(cellsToDraw, playerConfig, global.toggleMassState, borders, graph, nearbyObjects, global.playerName);
+
+        // Draw viruses on top (player goes underneath like a bush)
+        viruses.forEach(virus => {
+            let position = getPosition(virus, player, global.screen);
+            render.drawVirus(position, virus, graph, cellsToDraw);
+        });
 
         socket.emit('0', window.canvas.target); // playerSendTarget "Heartbeat".
     }
