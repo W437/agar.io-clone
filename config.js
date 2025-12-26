@@ -31,6 +31,10 @@ module.exports = {
     newPlayerInitialPosition: "farthest",
     massLossRate: 1,
     minMassLoss: 50,
+    // Bot settings
+    botsEnabled: true,
+    maxBots: 10,
+    botSpawnInterval: 5000, // ms between bot spawns
     sqlinfo: {
       fileName: "db.sqlite3",
     }

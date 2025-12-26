@@ -237,6 +237,57 @@ function setupSocket(socket) {
         window.chat.addSystemLine(data);
     });
 
+    // Magnet mode state updates
+    socket.on('magnetStart', function () {
+        global.magnetActive = true;
+        global.magnetCooldown = true;
+        global.magnetCooldownStart = Date.now();
+        global.magnetDuration = 3000; // 3 seconds active
+        global.magnetTotalCooldown = 10000; // 10 seconds total cooldown
+        updateAbilityUI();
+    });
+
+    socket.on('magnetEnd', function () {
+        global.magnetActive = false;
+        updateAbilityUI();
+    });
+
+    socket.on('magnetReady', function () {
+        global.magnetCooldown = false;
+        updateAbilityUI();
+    });
+
+    // Update ability UI
+    function updateAbilityUI() {
+        var magnetEl = document.getElementById('magnetAbility');
+        if (!magnetEl) return;
+
+        magnetEl.classList.remove('ready', 'active', 'cooldown');
+
+        if (global.magnetActive) {
+            magnetEl.classList.add('active');
+        } else if (global.magnetCooldown) {
+            magnetEl.classList.add('cooldown');
+        } else {
+            magnetEl.classList.add('ready');
+        }
+    }
+
+    // Update cooldown bar animation
+    setInterval(function() {
+        var magnetEl = document.getElementById('magnetAbility');
+        var cooldownBar = magnetEl ? magnetEl.querySelector('.ability-cooldown') : null;
+        if (!cooldownBar) return;
+
+        if (global.magnetCooldown && global.magnetCooldownStart) {
+            var elapsed = Date.now() - global.magnetCooldownStart;
+            var progress = Math.min(elapsed / global.magnetTotalCooldown, 1);
+            cooldownBar.style.transform = 'scaleX(' + progress + ')';
+        } else {
+            cooldownBar.style.transform = 'scaleX(1)';
+        }
+    }, 50);
+
     // Chat.
     socket.on('serverSendPlayerChat', function (data) {
         window.chat.addChatLine(data.sender, data.message, false);

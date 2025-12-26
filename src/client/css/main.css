@@ -85,6 +85,76 @@ div {
     font-weight: 600;
 }
 
+/* Ability Bar */
+#abilityBar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    z-index: 100;
+}
+
+.ability {
+    width: 60px;
+    height: 70px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s;
+}
+
+.ability.ready {
+    border-color: var(--accent);
+    box-shadow: 0 0 15px var(--accent-glow);
+}
+
+.ability.active {
+    border-color: #60a5fa;
+    box-shadow: 0 0 20px rgba(96, 165, 250, 0.5);
+    background: rgba(96, 165, 250, 0.2);
+}
+
+.ability.cooldown {
+    opacity: 0.6;
+}
+
+.ability-icon {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.ability-label {
+    font-size: 10px;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.ability-cooldown {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    background: var(--accent);
+    width: 100%;
+    transform-origin: left;
+    transition: transform 0.1s linear;
+}
+
+.ability.cooldown .ability-cooldown {
+    background: #ef4444;
+}
+
 /* Chatbox */
 .chatbox {
     position: absolute;

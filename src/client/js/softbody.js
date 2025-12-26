@@ -134,18 +134,21 @@ class SoftBody {
                 const dy = actualY - obj.y;
                 const dist = Math.sqrt(dx * dx + dy * dy);
 
-                // Small objects (food) have minimal effect, large objects (viruses) have more
+                // Small objects (food) have very slight effect, large objects (viruses) have more
                 const isSmallObject = obj.radius < 15;
-                if (isSmallObject) continue; // Skip food entirely - no deformation from eating
 
                 // Expand collision area - detect when blob CENTER is near object, not just edge points
                 const collisionRadius = obj.radius + radius * 0.8; // Include player radius
 
                 if (dist < collisionRadius && dist > 0) {
                     const penetration = collisionRadius - dist;
-                    // Deeper penetration = stronger push (like a bush)
                     const penetrationRatio = penetration / collisionRadius; // 0 at edge, 1 at center
-                    const pushStrength = 0.05 + penetrationRatio * 0.5;
+
+                    // Food = very subtle, Virus = stronger bush effect
+                    const pushStrength = isSmallObject
+                        ? 0.003  // Very slight for food
+                        : 0.05 + penetrationRatio * 0.5;  // Stronger for viruses
+
                     const pushX = (dx / dist) * penetration * pushStrength;
                     const pushY = (dy / dist) * penetration * pushStrength;
                     collisionForceX += pushX;

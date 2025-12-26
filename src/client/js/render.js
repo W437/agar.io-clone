@@ -1,5 +1,6 @@
 const FULL_ANGLE = 2 * Math.PI;
 const { SoftBodyManager, FoodAnimationManager } = require('./softbody');
+const global = require('./global');
 
 // Global soft body manager for all cells
 const softBodyManager = new SoftBodyManager();
@@ -388,6 +389,33 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
             }
         }
 
+        // Draw magnet effect (pulsing aura) - before the cell so it's behind
+        if (isCurrentPlayer && global.magnetActive) {
+            const pulse = Math.sin(Date.now() * 0.01) * 0.2 + 0.8; // 0.6 to 1.0
+            const magnetRadius = cell.radius * 2.5;
+
+            // Outer glow
+            const gradient = graph.createRadialGradient(
+                cell.x, cell.y, cell.radius,
+                cell.x, cell.y, magnetRadius
+            );
+            gradient.addColorStop(0, `rgba(100, 200, 255, ${0.3 * pulse})`);
+            gradient.addColorStop(0.5, `rgba(50, 150, 255, ${0.15 * pulse})`);
+            gradient.addColorStop(1, 'rgba(0, 100, 255, 0)');
+
+            graph.fillStyle = gradient;
+            graph.beginPath();
+            graph.arc(cell.x, cell.y, magnetRadius, 0, FULL_ANGLE);
+            graph.fill();
+
+            // Inner ring
+            graph.strokeStyle = `rgba(100, 200, 255, ${0.6 * pulse})`;
+            graph.lineWidth = 3;
+            graph.beginPath();
+            graph.arc(cell.x, cell.y, cell.radius * 1.3, 0, FULL_ANGLE);
+            graph.stroke();
+        }
+
         // Draw the cell itself
         graph.fillStyle = cell.color;
         graph.strokeStyle = cell.borderColor;
@@ -407,54 +435,27 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
             graph.stroke();
         }
 
-        // Draw profile image for current player's cells (deformed with soft body)
-        if (isCurrentPlayer && profileImageLoaded && points.length >= 3) {
-            const imgW = profileImage.width;
-            const imgH = profileImage.height;
-            const imgCenterX = imgW / 2;
-            const imgCenterY = imgH / 2;
-            const imgRadius = Math.min(imgW, imgH) / 2;
+        // Draw profile image for current player's cells (no deformation - simple circle clip)
+        if (isCurrentPlayer && profileImageLoaded) {
+            graph.save();
 
-            // Draw each triangular slice with its own transform based on deformation
-            for (let i = 0; i < points.length; i++) {
-                const p1 = points[i];
-                const p2 = points[(i + 1) % points.length];
+            // Clip to a simple circle (not deformed)
+            graph.beginPath();
+            graph.arc(cell.x, cell.y, cell.radius * 0.85, 0, FULL_ANGLE);
+            graph.closePath();
+            graph.clip();
 
-                const angle1 = (i / points.length) * FULL_ANGLE;
-                const angle2 = ((i + 1) / points.length) * FULL_ANGLE;
-                const midAngle = (angle1 + angle2) / 2;
+            // Draw image centered and scaled to fit
+            const imgSize = cell.radius * 1.7;
+            graph.drawImage(
+                profileImage,
+                cell.x - imgSize / 2,
+                cell.y - imgSize / 2,
+                imgSize,
+                imgSize
+            );
 
-                // Calculate how much this segment is stretched/compressed
-                const idealDist1 = cell.radius;
-                const idealDist2 = cell.radius;
-                const actualDist1 = Math.sqrt((p1.x - cell.x) ** 2 + (p1.y - cell.y) ** 2);
-                const actualDist2 = Math.sqrt((p2.x - cell.x) ** 2 + (p2.y - cell.y) ** 2);
-                const avgStretch = ((actualDist1 / idealDist1) + (actualDist2 / idealDist2)) / 2;
-
-                graph.save();
-
-                // Clip to this triangular segment of the destination
-                graph.beginPath();
-                graph.moveTo(cell.x, cell.y);
-                graph.lineTo(p1.x, p1.y);
-                graph.lineTo(p2.x, p2.y);
-                graph.closePath();
-                graph.clip();
-
-                // Transform: move to cell center, rotate to segment angle, scale by stretch
-                graph.translate(cell.x, cell.y);
-                graph.rotate(midAngle);
-
-                // Scale: base scale + radial stretch for this segment
-                const baseScale = cell.radius / imgRadius;
-                graph.scale(baseScale * avgStretch, baseScale);
-
-                // Rotate back and draw image
-                graph.rotate(-midAngle);
-                graph.drawImage(profileImage, -imgCenterX, -imgCenterY);
-
-                graph.restore();
-            }
+            graph.restore();
         }
 
         // Draw the name of the player

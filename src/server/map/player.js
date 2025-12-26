@@ -105,6 +105,8 @@ exports.Player = class {
             y: 0
         };
         this.boosting = false;
+        this.magnetActive = false;
+        this.magnetCooldown = false;
     }
 
     clientProvidedData(playerData) {
@@ -367,3 +369,6 @@ exports.PlayerManager = class {
         return result;
     }
 }
+
+// Export Cell class for Bot usage
+exports.Cell = Cell;

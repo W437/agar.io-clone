@@ -50,7 +50,8 @@ exports.Map = class {
                     massTotal: Math.round(player.massTotal),
                     hue: player.hue,
                     id: player.id,
-                    name: player.name
+                    name: player.name,
+                    isBot: player.isBot || false
                 };
             }
 

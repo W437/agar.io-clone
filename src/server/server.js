@@ -14,8 +14,15 @@ const config = require('../../config');
 const util = require('./lib/util');
 const mapUtils = require('./map/map');
 const {getPosition} = require("./lib/entityUtils");
+const { BotManager } = require('./bot');
 
 let map = new mapUtils.Map(config);
+
+// Bot manager
+let botManager = null;
+if (config.botsEnabled) {
+    botManager = new BotManager(config);
+}
 
 let sockets = {};
 let spectators = [];
@@ -215,6 +222,27 @@ const addPlayer = (socket) => {
     socket.on('boost', (active) => {
         currentPlayer.boosting = active;
     });
+
+    // Magnet mode - attracts nearby food
+    socket.on('magnet', () => {
+        if (!currentPlayer.magnetCooldown) {
+            currentPlayer.magnetActive = true;
+            currentPlayer.magnetCooldown = true;
+            socket.emit('magnetStart');
+
+            // Magnet lasts 3 seconds
+            setTimeout(() => {
+                currentPlayer.magnetActive = false;
+                socket.emit('magnetEnd');
+
+                // Cooldown is 10 seconds total (7 more after effect ends)
+                setTimeout(() => {
+                    currentPlayer.magnetCooldown = false;
+                    socket.emit('magnetReady');
+                }, 7000);
+            }, 3000);
+        }
+    });
 }
 
 const addSpectator = (socket) => {
@@ -231,9 +259,12 @@ const addSpectator = (socket) => {
 }
 
 const tickPlayer = (currentPlayer) => {
-    if (currentPlayer.lastHeartbeat < new Date().getTime() - config.maxHeartbeatInterval) {
-        sockets[currentPlayer.id].emit('kick', 'Last heartbeat received over ' + config.maxHeartbeatInterval + ' ago.');
-        sockets[currentPlayer.id].disconnect();
+    // Skip heartbeat check for bots
+    if (!currentPlayer.isBot) {
+        if (currentPlayer.lastHeartbeat < new Date().getTime() - config.maxHeartbeatInterval) {
+            sockets[currentPlayer.id].emit('kick', 'Last heartbeat received over ' + config.maxHeartbeatInterval + ' ago.');
+            sockets[currentPlayer.id].disconnect();
+        }
     }
 
     currentPlayer.move(config.slowBase, config.gameWidth, config.gameHeight, INIT_MASS_LOG, config.defaultPlayerMass);
@@ -283,8 +314,42 @@ const tickPlayer = (currentPlayer) => {
 };
 
 const tickGame = () => {
+    // Update bot AI before movement
+    if (botManager) {
+        botManager.updateAllBots(
+            map.food.data,
+            map.players.data,
+            config.gameWidth,
+            config.gameHeight
+        );
+    }
+
     map.players.data.forEach(tickPlayer);
     map.massFood.move(config.gameWidth, config.gameHeight);
+
+    // Magnet mode - attract food to players with magnet active
+    map.players.data.forEach(player => {
+        if (player.magnetActive) {
+            const magnetRadius = 300; // Attraction range
+            const magnetStrength = 8; // How fast food moves toward player
+
+            for (let cell of player.cells) {
+                // Attract regular food
+                for (let food of map.food.data) {
+                    const dx = cell.x - food.x;
+                    const dy = cell.y - food.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < magnetRadius && dist > 0) {
+                        // Move food toward cell
+                        const strength = magnetStrength * (1 - dist / magnetRadius);
+                        food.x += (dx / dist) * strength;
+                        food.y += (dy / dist) * strength;
+                    }
+                }
+            }
+        }
+    });
 
     map.players.handleCollisions(function (gotEaten, eater) {
         const cellGotEaten = map.players.getCell(gotEaten.playerIndex, gotEaten.cellIndex);
@@ -294,11 +359,24 @@ const tickGame = () => {
         const playerDied = map.players.removeCell(gotEaten.playerIndex, gotEaten.cellIndex);
         if (playerDied) {
             let playerGotEaten = map.players.data[gotEaten.playerIndex];
-            io.emit('playerDied', { name: playerGotEaten.name }); //TODO: on client it is `playerEatenName` instead of `name`
-            sockets[playerGotEaten.id].emit('RIP');
-            map.players.removePlayerByIndex(gotEaten.playerIndex);
+            io.emit('playerDied', { name: playerGotEaten.name });
+
+            // Handle bot death vs player death
+            if (playerGotEaten.isBot) {
+                // Bot died - just remove from player list, botManager will clean up
+                map.players.removePlayerByIndex(gotEaten.playerIndex);
+            } else {
+                // Real player died
+                sockets[playerGotEaten.id].emit('RIP');
+                map.players.removePlayerByIndex(gotEaten.playerIndex);
+            }
         }
     });
+
+    // Clean up dead bots and respawn if needed
+    if (botManager) {
+        botManager.cleanupDeadBots(map.players);
+    }
 
 };
 
@@ -336,6 +414,9 @@ const sendUpdates = () => {
     const shouldSendLeaderboard = leaderboardChanged && (now - lastLeaderboardSend >= LEADERBOARD_THROTTLE_MS);
 
     map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses) {
+        // Skip bots - they don't have sockets
+        if (playerData.isBot) return;
+
         sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses);
         if (shouldSendLeaderboard) {
             sendLeaderboard(sockets[playerData.id]);
@@ -373,6 +454,23 @@ const updateSpectator = (socketID) => {
 setInterval(tickGame, 1000 / 60);
 setInterval(gameloop, 1000);
 setInterval(sendUpdates, 1000 / config.networkUpdateFactor);
+
+// Bot spawning
+if (config.botsEnabled && botManager) {
+    // Spawn initial bots
+    for (let i = 0; i < config.maxBots; i++) {
+        botManager.spawnBot(map.players, generateSpawnpoint, config.defaultPlayerMass);
+    }
+
+    // Respawn bots periodically if they die
+    setInterval(() => {
+        const currentBotCount = botManager.getBotCount();
+        if (currentBotCount < config.maxBots) {
+            botManager.spawnBot(map.players, generateSpawnpoint, config.defaultPlayerMass);
+            console.log(`Bot spawned. Total bots: ${botManager.getBotCount()}`);
+        }
+    }, config.botSpawnInterval || 5000);
+}
 
 // Don't touch, IP configurations.
 var ipaddress = process.env.OPENSHIFT_NODEJS_IP || process.env.IP || config.host;
