@@ -26,6 +26,7 @@ if (config.botsEnabled) {
 
 let sockets = {};
 let spectators = [];
+let spectatorTargets = {}; // socketId -> playerId being spectated
 const INIT_MASS_LOG = util.mathLog(config.defaultPlayerMass, config.slowBase);
 
 let leaderboard = [];
@@ -97,11 +98,46 @@ const addPlayer = (socket) => {
 
     socket.on('respawn', () => {
         map.players.removePlayerByID(currentPlayer.id);
+        // Remove from spectators if they were spectating
+        const spectatorIndex = spectators.indexOf(socket.id);
+        if (spectatorIndex > -1) {
+            spectators.splice(spectatorIndex, 1);
+        }
         socket.emit('welcome', currentPlayer, {
             width: config.gameWidth,
             height: config.gameHeight
         });
         console.log('[INFO] User ' + currentPlayer.name + ' has respawned');
+    });
+
+    // Handle player wanting to spectate after death
+    socket.on('startSpectating', () => {
+        // Add to spectators list if not already there
+        if (spectators.indexOf(socket.id) === -1) {
+            spectators.push(socket.id);
+            console.log('[INFO] Player started spectating. Total spectators: ' + spectators.length);
+        }
+    });
+
+    // Send all players list for spectators
+    socket.on('requestAllPlayers', () => {
+        // Send complete list of all players (for spectator cycling)
+        const allPlayers = map.players.data.map(p => ({
+            id: p.id,
+            name: p.name || 'Unnamed',
+            hue: p.hue,
+            x: p.x,
+            y: p.y,
+            cells: p.cells,
+            massTotal: Math.round(p.massTotal),
+            isBot: p.isBot || false
+        }));
+        socket.emit('allPlayersList', allPlayers);
+    });
+
+    // Spectator sets their target player
+    socket.on('spectatePlayer', (playerId) => {
+        spectatorTargets[socket.id] = playerId;
     });
 
     socket.on('disconnect', () => {
@@ -327,11 +363,11 @@ const tickGame = () => {
     map.players.data.forEach(tickPlayer);
     map.massFood.move(config.gameWidth, config.gameHeight);
 
-    // Magnet mode - attract food to players with magnet active
+    // Magnet mode - attract food to players with magnet active (velocity-based for smooth deceleration)
     map.players.data.forEach(player => {
         if (player.magnetActive) {
             const magnetRadius = 300; // Attraction range
-            const magnetStrength = 8; // How fast food moves toward player
+            const magnetAccel = 1.2;  // Acceleration toward player (adds to velocity)
 
             for (let cell of player.cells) {
                 // Attract regular food
@@ -341,15 +377,25 @@ const tickGame = () => {
                     const dist = Math.sqrt(dx * dx + dy * dy);
 
                     if (dist < magnetRadius && dist > 0) {
-                        // Move food toward cell
-                        const strength = magnetStrength * (1 - dist / magnetRadius);
-                        food.x += (dx / dist) * strength;
-                        food.y += (dy / dist) * strength;
+                        // Add velocity toward cell (acceleration)
+                        const strength = magnetAccel * (1 - dist / magnetRadius);
+                        food.vx += (dx / dist) * strength;
+                        food.vy += (dy / dist) * strength;
+                        // Cap max velocity
+                        const maxVel = 12;
+                        const vel = Math.sqrt(food.vx * food.vx + food.vy * food.vy);
+                        if (vel > maxVel) {
+                            food.vx = (food.vx / vel) * maxVel;
+                            food.vy = (food.vy / vel) * maxVel;
+                        }
                     }
                 }
             }
         }
     });
+
+    // Update food positions (applies velocity and damping for smooth deceleration)
+    map.food.updatePositions(0.94);
 
     map.players.handleCollisions(function (gotEaten, eater) {
         const cellGotEaten = map.players.getCell(gotEaten.playerIndex, gotEaten.cellIndex);
@@ -359,6 +405,16 @@ const tickGame = () => {
         const playerDied = map.players.removeCell(gotEaten.playerIndex, gotEaten.cellIndex);
         if (playerDied) {
             let playerGotEaten = map.players.data[gotEaten.playerIndex];
+            let killerPlayer = map.players.data[eater.playerIndex];
+
+            // Broadcast kill feed to all players
+            io.emit('killFeed', {
+                killer: killerPlayer ? (killerPlayer.name || 'Unnamed') : 'Unknown',
+                victim: playerGotEaten.name || 'Unnamed',
+                killerHue: killerPlayer ? killerPlayer.hue : 0,
+                victimHue: playerGotEaten.hue
+            });
+
             io.emit('playerDied', { name: playerGotEaten.name });
 
             // Handle bot death vs player death
@@ -366,8 +422,11 @@ const tickGame = () => {
                 // Bot died - just remove from player list, botManager will clean up
                 map.players.removePlayerByIndex(gotEaten.playerIndex);
             } else {
-                // Real player died
-                sockets[playerGotEaten.id].emit('RIP');
+                // Real player died - send killer info so they can spectate
+                sockets[playerGotEaten.id].emit('RIP', {
+                    visibleName: killerPlayer ? killerPlayer.name : null,
+                    visibleId: killerPlayer ? killerPlayer.id : null
+                });
                 map.players.removePlayerByIndex(gotEaten.playerIndex);
             }
         }
@@ -436,15 +495,32 @@ const sendLeaderboard = (socket) => {
     });
 }
 const updateSpectator = (socketID) => {
+    // Find the player this spectator is watching
+    const targetPlayerId = spectatorTargets[socketID];
+    let targetPlayer = null;
+
+    if (targetPlayerId) {
+        targetPlayer = map.players.data.find(p => p.id === targetPlayerId);
+    }
+
+    // Default to first player if no target or target is dead
+    if (!targetPlayer && map.players.data.length > 0) {
+        targetPlayer = map.players.data[0];
+        spectatorTargets[socketID] = targetPlayer.id;
+    }
+
     let playerData = {
-        x: config.gameWidth / 2,
-        y: config.gameHeight / 2,
+        x: targetPlayer ? targetPlayer.x : config.gameWidth / 2,
+        y: targetPlayer ? targetPlayer.y : config.gameHeight / 2,
         cells: [],
         massTotal: 0,
         hue: 100,
         id: socketID,
-        name: ''
+        name: '',
+        screenWidth: 1920,
+        screenHeight: 1080
     };
+
     sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data, map.food.data, map.massFood.data, map.viruses.data);
     if (leaderboardChanged) {
         sendLeaderboard(sockets[socketID]);
@@ -454,6 +530,20 @@ const updateSpectator = (socketID) => {
 setInterval(tickGame, 1000 / 60);
 setInterval(gameloop, 1000);
 setInterval(sendUpdates, 1000 / config.networkUpdateFactor);
+
+// Send all food positions for minimap (less frequent to save bandwidth)
+setInterval(() => {
+    // Create lightweight food data for minimap (just x, y positions)
+    const minimapFood = map.food.data.map(f => ({ x: f.x, y: f.y }));
+    const minimapViruses = map.viruses.data.map(v => ({ x: v.x, y: v.y }));
+
+    // Send to all connected players
+    for (let socketID in sockets) {
+        if (sockets[socketID]) {
+            sockets[socketID].emit('minimapData', { food: minimapFood, viruses: minimapViruses });
+        }
+    }
+}, 1000); // Update minimap every second
 
 // Bot spawning
 if (config.botsEnabled && botManager) {

@@ -1,9 +1,15 @@
 const FULL_ANGLE = 2 * Math.PI;
-const { SoftBodyManager, FoodAnimationManager } = require('./softbody');
+const { SoftBodyManager, FoodAnimationManager, BlobWorldManager } = require('./softbody');
 const global = require('./global');
 
-// Global soft body manager for all cells
+// Global soft body manager for all cells (original spring-based system)
 const softBodyManager = new SoftBodyManager();
+
+// BlobWorld-style manager (joint/strain-based system)
+const blobWorldManager = new BlobWorldManager();
+
+// Toggle: true = use new BlobWorld system, false = use original SoftBody system
+let useBlobWorldSystem = true;
 
 // Food eating animation manager
 const foodAnimationManager = new FoodAnimationManager();
@@ -320,17 +326,39 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
     const activeCellIds = new Set();
     trailFrame++;
 
+    // Find the largest cell of the current player (for single glow effect)
+    let largestPlayerCell = null;
+    for (let cell of cells) {
+        if (cell.name === currentPlayerName) {
+            if (!largestPlayerCell || cell.radius > largestPlayerCell.radius) {
+                largestPlayerCell = cell;
+            }
+        }
+    }
+
     for (let cell of cells) {
         // Create a unique ID for this cell (name + index for split cells, no radius to persist across eating)
         const cellId = `${cell.name}_${cell.cellIndex || 0}`;
         activeCellIds.add(cellId);
 
-        // Get or create soft body for this cell
-        const softBody = softBodyManager.getBody(cellId);
+        // Find sibling cells (same player, different cell) for merge deformation
+        const siblingCells = cells.filter(c =>
+            c.name === cell.name &&
+            c.cellIndex !== cell.cellIndex
+        ).map(c => ({ x: c.x, y: c.y, radius: c.radius }));
 
-        // Only check collision with viruses (nearbyObjects), skip cell-to-cell collision for performance
-        // Update soft body physics
-        softBody.update(cell.x, cell.y, cell.radius, borders, nearbyObjects);
+        // Get the soft body based on which system is active
+        let softBody;
+        if (useBlobWorldSystem) {
+            // Use new BlobWorld joint/strain system
+            softBody = blobWorldManager.getBody(cellId);
+        } else {
+            // Use original spring-based system
+            softBody = softBodyManager.getBody(cellId);
+        }
+
+        // Update soft body physics with nearby objects and sibling cells for merge effect
+        softBody.update(cell.x, cell.y, cell.radius, borders, nearbyObjects, siblingCells);
 
         // Update trail history for current player's cells
         const isCurrentPlayer = cell.name === currentPlayerName;
@@ -389,8 +417,9 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
             }
         }
 
-        // Draw magnet effect (pulsing aura) - before the cell so it's behind
-        if (isCurrentPlayer && global.magnetActive) {
+        // Draw magnet effect (pulsing aura) - only on largest cell for performance
+        const isLargestCell = largestPlayerCell && cell === largestPlayerCell;
+        if (isCurrentPlayer && isLargestCell && global.magnetActive) {
             const pulse = Math.sin(Date.now() * 0.01) * 0.2 + 0.8; // 0.6 to 1.0
             const magnetRadius = cell.radius * 2.5;
 
@@ -435,13 +464,32 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
             graph.stroke();
         }
 
-        // Draw profile image for current player's cells (no deformation - simple circle clip)
+        // Draw profile image for current player's cells (clipped to blob shape)
         if (isCurrentPlayer && profileImageLoaded) {
             graph.save();
 
-            // Clip to a simple circle (not deformed)
+            // Clip to the deformed blob shape (scaled down slightly)
+            const clipScale = 0.85;
+            const clipPoints = points.map(p => ({
+                x: cell.x + (p.x - cell.x) * clipScale,
+                y: cell.y + (p.y - cell.y) * clipScale
+            }));
+
             graph.beginPath();
-            graph.arc(cell.x, cell.y, cell.radius * 0.85, 0, FULL_ANGLE);
+            if (clipPoints.length >= 3) {
+                // Use quadratic curves for smooth clip path (same as drawSoftBody)
+                const startX = (clipPoints[clipPoints.length - 1].x + clipPoints[0].x) / 2;
+                const startY = (clipPoints[clipPoints.length - 1].y + clipPoints[0].y) / 2;
+                graph.moveTo(startX, startY);
+
+                for (let i = 0; i < clipPoints.length; i++) {
+                    const current = clipPoints[i];
+                    const next = clipPoints[(i + 1) % clipPoints.length];
+                    const endX = (current.x + next.x) / 2;
+                    const endY = (current.y + next.y) / 2;
+                    graph.quadraticCurveTo(current.x, current.y, endX, endY);
+                }
+            }
             graph.closePath();
             graph.clip();
 
@@ -482,12 +530,33 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph, nearbyO
 
     // Cleanup soft bodies and trails for cells that no longer exist
     softBodyManager.cleanup(activeCellIds);
+    blobWorldManager.cleanup(activeCellIds);
     for (const cellId of trailHistory.keys()) {
         if (!activeCellIds.has(cellId)) {
             trailHistory.delete(cellId);
         }
     }
 };
+
+/**
+ * Toggle between blob rendering systems
+ * @param {boolean} useNewSystem - true for BlobWorld, false for original SoftBody
+ */
+const setBlobSystem = (useNewSystem) => {
+    useBlobWorldSystem = useNewSystem;
+    // Clear the unused manager to free memory
+    if (useNewSystem) {
+        softBodyManager.clear();
+    } else {
+        blobWorldManager.clear();
+    }
+};
+
+/**
+ * Get the current blob system state
+ * @returns {boolean} - true if using BlobWorld system
+ */
+const getBlobSystem = () => useBlobWorldSystem;
 
 const drawGrid = (global, player, screen, graph) => {
     graph.lineWidth = 1;
@@ -558,5 +627,8 @@ module.exports = {
     drawBorder,
     updateFoodAnimations,
     drawFoodAnimations,
-    updateFoodTime
+    updateFoodTime,
+    // Blob system controls
+    setBlobSystem,
+    getBlobSystem
 };

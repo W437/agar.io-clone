@@ -16,9 +16,13 @@
         <div id="debugControls" style="position:fixed;top:10px;left:10px;z-index:9999;background:rgba(0,0,0,0.7);padding:10px;border-radius:5px;">
             <button id="addMass" style="padding:5px 10px;margin:2px;">+5 Mass</button>
             <button id="removeMass" style="padding:5px 10px;margin:2px;">-5 Mass</button>
+            <button id="toggleAutoEat" style="padding:5px 10px;margin:2px;background:#444;">Bot: OFF</button>
+            <button id="toggleBlobSystem" style="padding:5px 10px;margin:2px;background:#4a4;">Blob: New</button>
             <span id="massDisplay" style="color:white;margin-left:10px;">Mass: 0</span>
         </div>
         <div id="status"><span class="title">Leaderboard</span></div>
+        <div id="killFeed" style="position:fixed;top:10px;right:220px;z-index:999;font-family:sans-serif;font-size:14px;text-align:right;"></div>
+        <div id="minimap" style="position:fixed;bottom:10px;right:10px;width:150px;height:150px;background:rgba(0,0,0,0.5);border:2px solid rgba(255,255,255,0.3);border-radius:50%;z-index:999;overflow:hidden;"></div>
         <div id="abilityBar">
             <div id="magnetAbility" class="ability">
                 <div class="ability-icon">E</div>
